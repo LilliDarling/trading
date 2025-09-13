@@ -1,0 +1,154 @@
+// Bollinger Band Squeeze Strategy
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 
+// Created: 2025-09-12
+
+//@version=6
+indicator("Bollinger Band Squeeze Strategy", shorttitle="BB Squeeze", overlay=true)
+
+bb_length = input.int(20, title="BB Length", minval=1)
+bb_mult = input.float(2.0, title="BB Multiplier", minval=0.1, step=0.1)
+bbw_lookback = input.int(100, title="BBW Low Reading Lookback", minval=10)
+pivot_lookback = input.int(5, title="Pivot Lookback for Divergence", minval=2)
+show_alerts = input.bool(true, title="Show Alerts")
+
+basis = ta.sma(close, bb_length)
+dev = bb_mult * ta.stdev(close, bb_length)
+middle_line = basis
+upper_band = basis + dev
+lower_band = basis - dev
+
+bbw_value = (upper_band - lower_band) / middle_line * 100
+
+obv_value = ta.obv
+
+var array<float> price_lows = array.new<float>()
+var array<float> obv_lows = array.new<float>()
+var array<int> price_low_bars = array.new<int>()
+var array<float> price_highs = array.new<float>()
+var array<float> obv_highs = array.new<float>()
+var array<int> price_high_bars = array.new<int>()
+
+bullish_trend_state = middle_line > middle_line[1]
+bearish_trend_state = middle_line < middle_line[1]
+ranging_state = middle_line == middle_line[1]
+
+bbw_lowest = ta.lowest(bbw_value, bbw_lookback)
+bbw_highest = ta.highest(bbw_value, bbw_lookback)
+bbw_range = bbw_highest - bbw_lowest
+bbw_percentile = bbw_range > 0 ? (bbw_value - bbw_lowest) / bbw_range * 100 : 50
+is_low_volatility = bbw_percentile <= 20  // Bottom 20th percentile
+is_high_volatility = bbw_percentile >= 70  // Top 30th percentile
+
+price_pivot_high = ta.pivothigh(high, pivot_lookback, pivot_lookback)
+price_pivot_low = ta.pivotlow(low, pivot_lookback, pivot_lookback)
+
+if not na(price_pivot_low)
+    array.unshift(price_lows, price_pivot_low)
+    array.unshift(price_low_bars, bar_index - pivot_lookback)
+    array.unshift(obv_lows, obv_value[pivot_lookback])
+    if array.size(price_lows) > 5
+        array.pop(price_lows)
+        array.pop(price_low_bars)
+        array.pop(obv_lows)
+
+if not na(price_pivot_high)
+    array.unshift(price_highs, price_pivot_high)
+    array.unshift(price_high_bars, bar_index - pivot_lookback)
+    array.unshift(obv_highs, obv_value[pivot_lookback])
+    if array.size(price_highs) > 5
+        array.pop(price_highs)
+        array.pop(price_high_bars)
+        array.pop(obv_highs)
+
+bullish_divergence = false
+if array.size(price_lows) >= 2
+    current_price_low = array.get(price_lows, 0)
+    prev_price_low = array.get(price_lows, 1)
+    current_obv_low = array.get(obv_lows, 0)
+    prev_obv_low = array.get(obv_lows, 1)
+    
+    if current_price_low < prev_price_low and current_obv_low > prev_obv_low
+        bullish_divergence := true
+
+bearish_divergence = false
+if array.size(price_highs) >= 2
+    current_price_high = array.get(price_highs, 0)
+    prev_price_high = array.get(price_highs, 1)
+    current_obv_high = array.get(obv_highs, 0)
+    prev_obv_high = array.get(obv_highs, 1)
+    
+    if current_price_high > prev_price_high and current_obv_high < prev_obv_high
+        bearish_divergence := true
+
+var bool in_squeeze = false
+var bool bullish_bias_set = false
+var bool bearish_bias_set = false
+var bool waiting_for_expansion = false
+
+if is_low_volatility and not in_squeeze
+    in_squeeze := true
+    bullish_bias_set := false
+    bearish_bias_set := false
+    waiting_for_expansion := false
+
+if in_squeeze and bullish_divergence and not bullish_bias_set and not bearish_bias_set
+    bullish_bias_set := true
+    waiting_for_expansion := true
+
+if in_squeeze and bearish_divergence and not bearish_bias_set and not bullish_bias_set
+    bearish_bias_set := true
+    waiting_for_expansion := true
+
+expansion_starting = bbw_value > bbw_value[1] and bbw_value[1] > bbw_value[2]
+
+bullish_breakout = waiting_for_expansion and bullish_bias_set and expansion_starting and close > upper_band
+bearish_breakout = waiting_for_expansion and bearish_bias_set and expansion_starting and close < lower_band
+
+if bullish_breakout or bearish_breakout
+    in_squeeze := false
+    bullish_bias_set := false
+    bearish_bias_set := false
+    waiting_for_expansion := false
+
+if in_squeeze and is_high_volatility and not bullish_bias_set and not bearish_bias_set
+    in_squeeze := false
+
+squeeze_no_bias = in_squeeze and not bullish_bias_set and not bearish_bias_set
+choppy_expansion = is_high_volatility and ranging_state
+
+plot(upper_band, color=color.blue, title="Upper Band", linewidth=1)
+plot(lower_band, color=color.blue, title="Lower Band", linewidth=1)
+plot(middle_line, color=color.orange, title="Middle Line", linewidth=2)
+
+fill(plot(upper_band), plot(lower_band), color=color.new(color.blue, 95), title="BB Fill")
+
+bbw_scaled = bbw_value / 100 * (high - low) + low
+plot(bbw_scaled, color=color.gray, title="BBW (Scaled)", display=display.none)
+
+bgcolor(in_squeeze ? color.new(color.yellow, 90) : na, title="Squeeze State")
+bgcolor(bullish_bias_set ? color.new(color.green, 95) : na, title="Bullish Bias")
+bgcolor(bearish_bias_set ? color.new(color.red, 95) : na, title="Bearish Bias")
+
+plotshape(bullish_breakout, title="Bullish Breakout", location=location.belowbar, 
+          style=shape.triangleup, size=size.normal, color=color.green)
+plotshape(bearish_breakout, title="Bearish Breakout", location=location.abovebar, 
+          style=shape.triangledown, size=size.normal, color=color.red)
+
+plotshape(bullish_divergence, title="Bullish Divergence", location=location.belowbar, 
+          style=shape.diamond, size=size.small, color=color.lime)
+plotshape(bearish_divergence, title="Bearish Divergence", location=location.abovebar, 
+          style=shape.diamond, size=size.small, color=color.fuchsia)
+
+if show_alerts
+    if bullish_breakout
+        alert("Bollinger Band Squeeze: Bullish Breakout - Close above upper band with bullish bias", alert.freq_once_per_bar)
+    
+    if bearish_breakout
+        alert("Bollinger Band Squeeze: Bearish Breakout - Close below lower band with bearish bias", alert.freq_once_per_bar)
+    
+    if bullish_divergence
+        alert("Bollinger Band Squeeze: Bullish Divergence detected during squeeze", alert.freq_once_per_bar)
+    
+    if bearish_divergence
+        alert("Bollinger Band Squeeze: Bearish Divergence detected during squeeze", alert.freq_once_per_bar)

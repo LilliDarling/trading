@@ -1,0 +1,209 @@
+// RSI Trading System
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 
+// Based on RSI momentum logic and divergence detection
+// Created: 2025-09-12
+
+//@version=6
+indicator("RSI Trading System", shorttitle="RSI System", overlay=false)
+
+rsi_length = input.int(14, "RSI Length", minval=1, group="RSI Settings")
+rsi_source = input.source(close, "RSI Source", group="RSI Settings")
+
+level_70 = input.float(70, "Overbought Level", group="RSI Levels")
+level_50 = input.float(50, "Midline Level", group="RSI Levels")
+level_30 = input.float(30, "Oversold Level", group="RSI Levels")
+
+enable_divergence = input.bool(true, "Enable Divergence Detection", group="Divergence Settings")
+divergence_lookback = input.int(5, "Divergence Pivot Lookback", minval=2, group="Divergence Settings")
+
+enable_alerts = input.bool(true, "Enable Alerts", group="Alert Settings")
+
+rsi_value = ta.rsi(rsi_source, rsi_length)
+
+rsi_crosses_above_50 = ta.crossover(rsi_value, level_50)
+rsi_crosses_below_50 = ta.crossunder(rsi_value, level_50)
+
+bullish_momentum_state = rsi_value > level_50
+bearish_momentum_state = rsi_value < level_50
+
+bullish_momentum_shift = rsi_crosses_above_50
+bearish_momentum_shift = rsi_crosses_below_50
+
+var bool was_recently_bullish = false
+var bool was_recently_bearish = false
+var int bars_since_bullish = 0
+var int bars_since_bearish = 0
+
+if bullish_momentum_state
+    was_recently_bullish := true
+    bars_since_bullish := 0
+    bars_since_bearish += 1
+else if bearish_momentum_state
+    was_recently_bearish := true
+    bars_since_bearish := 0
+    bars_since_bullish += 1
+
+// Reset tracking after reasonable time
+if bars_since_bullish > 20
+    was_recently_bullish := false
+if bars_since_bearish > 20
+    was_recently_bearish := false
+
+bullish_retest_setup = was_recently_bullish and rsi_value <= level_50
+bearish_retest_setup = was_recently_bearish and rsi_value >= level_50
+
+bullish_retest_signal = bullish_retest_setup and rsi_crosses_above_50
+bearish_retest_signal = bearish_retest_setup and rsi_crosses_below_50
+
+rsi_pivot_high = ta.pivothigh(rsi_value, divergence_lookback, divergence_lookback)
+rsi_pivot_low = ta.pivotlow(rsi_value, divergence_lookback, divergence_lookback)
+price_pivot_high = ta.pivothigh(high, divergence_lookback, divergence_lookback)
+price_pivot_low = ta.pivotlow(low, divergence_lookback, divergence_lookback)
+
+// Variables to store pivot values and positions
+var float last_rsi_high = na
+var float last_rsi_low = na
+var float last_price_high = na
+var float last_price_low = na
+var int last_rsi_high_bar = na
+var int last_rsi_low_bar = na
+
+// Update pivot tracking
+if not na(rsi_pivot_high) and not na(price_pivot_high)
+    last_rsi_high := rsi_pivot_high
+    last_price_high := price_pivot_high
+    last_rsi_high_bar := bar_index[divergence_lookback]
+
+if not na(rsi_pivot_low) and not na(price_pivot_low)
+    last_rsi_low := rsi_pivot_low
+    last_price_low := price_pivot_low
+    last_rsi_low_bar := bar_index[divergence_lookback]
+
+bullish_divergence = false
+bearish_divergence = false
+
+if enable_divergence and not na(last_rsi_low) and not na(last_price_low) and not na(rsi_pivot_low) and not na(price_pivot_low)
+    bars_between = bar_index[divergence_lookback] - last_rsi_low_bar
+    if bars_between <= rsi_length and bars_between > 0 and last_rsi_low < level_30
+        if price_pivot_low < last_price_low and rsi_pivot_low > last_rsi_low
+            bullish_divergence := true
+
+if enable_divergence and not na(last_rsi_high) and not na(last_price_high) and not na(rsi_pivot_high) and not na(price_pivot_high)
+    bars_between = bar_index[divergence_lookback] - last_rsi_high_bar
+    if bars_between <= rsi_length and bars_between > 0 and last_rsi_high > level_70
+        if price_pivot_high > last_price_high and rsi_pivot_high < last_rsi_high
+            bearish_divergence := true
+
+// Neutral zone around 50 level
+neutral_zone_width = 5
+in_neutral_zone = rsi_value >= (level_50 - neutral_zone_width) and rsi_value <= (level_50 + neutral_zone_width)
+
+neutral_condition = in_neutral_zone and not bullish_divergence and not bearish_divergence
+
+bullish_signal_strength = 0
+bullish_signal_type = ""
+
+if bullish_divergence
+    bullish_signal_strength := 5
+    bullish_signal_type := "Bullish Divergence"
+else if bullish_momentum_shift
+    bullish_signal_strength := 3
+    bullish_signal_type := "Momentum Shift"
+else if bullish_retest_signal
+    bullish_signal_strength := 3
+    bullish_signal_type := "Momentum Retest"
+
+bearish_signal_strength = 0
+bearish_signal_type = ""
+
+if bearish_divergence
+    bearish_signal_strength := 5
+    bearish_signal_type := "Bearish Divergence"
+else if bearish_momentum_shift
+    bearish_signal_strength := 3
+    bearish_signal_type := "Momentum Shift"
+else if bearish_retest_signal
+    bearish_signal_strength := 3
+    bearish_signal_type := "Momentum Retest"
+
+overall_signal = "Neutral"
+
+if bullish_divergence
+    overall_signal := "Bullish"
+else if bearish_divergence  
+    overall_signal := "Bearish"
+else if bullish_momentum_shift or bullish_retest_signal
+    overall_signal := "Bullish"
+else if bearish_momentum_shift or bearish_retest_signal
+    overall_signal := "Bearish"
+else if bullish_momentum_state and not neutral_condition
+    overall_signal := "Bullish"
+else if bearish_momentum_state and not neutral_condition
+    overall_signal := "Bearish"
+else
+    overall_signal := "Neutral"
+
+rsi_color = overall_signal == "Bullish" ? color.green : overall_signal == "Bearish" ? color.red : color.gray
+plot(rsi_value, "RSI", color=rsi_color, linewidth=2)
+
+// RSI Levels
+hline(level_70, "Overbought", color=color.red, linestyle=hline.style_dashed)
+hline(level_50, "Midline", color=color.gray, linestyle=hline.style_solid)
+hline(level_30, "Oversold", color=color.green, linestyle=hline.style_dashed)
+
+bgcolor(bullish_momentum_state ? color.new(color.green, 95) : bearish_momentum_state ? color.new(color.red, 95) : na)
+
+// Signal markers
+plotshape(bullish_momentum_shift, "Bullish Shift", shape.triangleup, location.bottom, color.green, size=size.small)
+plotshape(bearish_momentum_shift, "Bearish Shift", shape.triangledown, location.top, color.red, size=size.small)
+
+plotshape(bullish_retest_signal, "Bullish Retest", shape.circle, location.bottom, color.blue, size=size.tiny)
+plotshape(bearish_retest_signal, "Bearish Retest", shape.circle, location.top, color.purple, size=size.tiny)
+
+plotshape(bullish_divergence, "Bull Div", shape.diamond, location.bottom, color.lime, size=size.normal)
+plotshape(bearish_divergence, "Bear Div", shape.diamond, location.top, color.fuchsia, size=size.normal)
+
+// Create info table
+if barstate.islast
+    var table info_table = table.new(position.top_right, 2, 6, bgcolor=color.white, border_width=1, border_color=color.black)
+
+    table.clear(info_table, 0, 0, 1, 5)
+    
+    table.cell(info_table, 0, 0, "RSI System Status", text_color=color.black, text_size=size.small, bgcolor=color.white)
+    table.cell(info_table, 1, 0, "", text_color=color.black, text_size=size.small, bgcolor=color.white)
+    
+    table.cell(info_table, 0, 1, "Current Signal:", text_color=color.black, text_size=size.tiny, bgcolor=color.white)
+    signal_color = overall_signal == "Bullish" ? color.green : overall_signal == "Bearish" ? color.red : color.gray
+    table.cell(info_table, 1, 1, overall_signal, text_color=signal_color, text_size=size.tiny, bgcolor=color.white)
+    
+    table.cell(info_table, 0, 2, "RSI Value:", text_color=color.black, text_size=size.tiny, bgcolor=color.white)
+    table.cell(info_table, 1, 2, str.tostring(rsi_value, "#.##"), text_color=color.black, text_size=size.tiny, bgcolor=color.white)
+    
+    table.cell(info_table, 0, 3, "Momentum State:", text_color=color.black, text_size=size.tiny, bgcolor=color.white)
+    momentum_text = bullish_momentum_state ? "Bullish" : bearish_momentum_state ? "Bearish" : "Neutral"
+    momentum_color = bullish_momentum_state ? color.green : bearish_momentum_state ? color.red : color.gray
+    table.cell(info_table, 1, 3, momentum_text, text_color=momentum_color, text_size=size.tiny, bgcolor=color.white)
+    
+    if bullish_signal_strength > 0
+        table.cell(info_table, 0, 4, "Signal Type:", text_color=color.black, text_size=size.tiny, bgcolor=color.white)
+        table.cell(info_table, 1, 4, bullish_signal_type, text_color=color.green, text_size=size.tiny, bgcolor=color.white)
+    else if bearish_signal_strength > 0
+        table.cell(info_table, 0, 4, "Signal Type:", text_color=color.black, text_size=size.tiny, bgcolor=color.white)
+        table.cell(info_table, 1, 4, bearish_signal_type, text_color=color.red, text_size=size.tiny, bgcolor=color.white)
+
+if enable_alerts
+    if bullish_momentum_shift
+        alert("RSI: Bullish Momentum Shift - RSI crossed above 50", alert.freq_once_per_bar)
+    if bearish_momentum_shift
+        alert("RSI: Bearish Momentum Shift - RSI crossed below 50", alert.freq_once_per_bar)
+
+    if bullish_retest_signal
+        alert("RSI: Bullish Momentum Retest - RSI retested and bounced from 50", alert.freq_once_per_bar)
+    if bearish_retest_signal
+        alert("RSI: Bearish Momentum Retest - RSI retested and rejected at 50", alert.freq_once_per_bar)
+
+    if bullish_divergence
+        alert("RSI: BULLISH DIVERGENCE DETECTED - High probability reversal signal", alert.freq_once_per_bar)
+    if bearish_divergence
+        alert("RSI: BEARISH DIVERGENCE DETECTED - High probability reversal signal", alert.freq_once_per_bar)

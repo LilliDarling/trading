@@ -1,0 +1,112 @@
+// FVG Trading System
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 
+// Created: 2025-09-12
+//
+// On hold due to complexity
+
+//@version=6
+indicator("FVG Trading System", shorttitle="FVG System", overlay=false)
+
+htf_timeframe = input.timeframe("60", "Higher Timeframe", group="Settings")
+rejection_signal_score = input.int(75, "Rejection Signal Score", minval=0, maxval=100, group="Settings")
+acceptance_state_score = input.int(50, "Acceptance State Score", minval=0, maxval=100, group="Settings")
+
+[htf_high, htf_low] = request.security(syminfo.tickerid, htf_timeframe, [high, low])
+[htf_high_1, htf_low_1] = request.security(syminfo.tickerid, htf_timeframe, [high[1], low[1]])
+[htf_high_2, htf_low_2] = request.security(syminfo.tickerid, htf_timeframe, [high[2], low[2]])
+
+detect_bullish_fvg() =>
+    gap_exists = htf_high_2 < htf_low
+    if gap_exists
+        ["bullish", htf_high_2, htf_low]
+    else
+        [string(na), float(na), float(na)]
+
+detect_bearish_fvg() =>
+    gap_exists = htf_low_2 > htf_high
+    if gap_exists
+        ["bearish", htf_low_2, htf_high]
+    else
+        [string(na), float(na), float(na)]
+
+var string fvg_type = na
+var float fvg_high = na
+var float fvg_low = na
+
+htf_new_bar = ta.change(time(htf_timeframe)) != 0
+
+if htf_new_bar
+    [bull_type, bull_high, bull_low] = detect_bullish_fvg()
+    [bear_type, bear_high, bear_low] = detect_bearish_fvg()
+
+    if not na(bear_type)
+        fvg_type := bear_type
+        fvg_high := bear_high
+        fvg_low := bear_low
+    else if not na(bull_type)
+        fvg_type := bull_type
+        fvg_high := bull_high
+        fvg_low := bull_low
+
+if not na(fvg_type)
+    if fvg_type == "bullish" and close < fvg_low
+        fvg_type := na
+    else if fvg_type == "bearish" and close > fvg_high
+        fvg_type := na
+
+var float signal_score = 0
+var string signal_direction = "neutral"
+
+bullish_rejection_signal = false
+bullish_acceptance_state = false
+
+if fvg_type == "bullish" and not na(fvg_high) and not na(fvg_low)
+    prerequisite_met = low[1] <= fvg_high
+    bullish_rejection_signal := prerequisite_met and close > fvg_high
+    bullish_acceptance_state := high > fvg_low and low < fvg_high
+
+bearish_rejection_signal = false
+bearish_acceptance_state = false
+
+if fvg_type == "bearish" and not na(fvg_high) and not na(fvg_low)
+    prerequisite_met = high[1] >= fvg_low
+    bearish_rejection_signal := prerequisite_met and close < fvg_low
+    bearish_acceptance_state := high > fvg_low and low < fvg_high
+
+if bullish_rejection_signal
+    signal_score := rejection_signal_score
+    signal_direction := "bullish"
+else if bearish_rejection_signal
+    signal_score := rejection_signal_score
+    signal_direction := "bearish"
+else if bullish_acceptance_state
+    signal_score := acceptance_state_score
+    signal_direction := "bullish"
+else if bearish_acceptance_state
+    signal_score := acceptance_state_score
+    signal_direction := "bearish"
+else
+    signal_score := 0
+    signal_direction := "neutral"
+
+in_bullish_fvg_zone = bullish_acceptance_state
+in_bearish_fvg_zone = bearish_acceptance_state
+
+// Data Plots for External Access
+plot(signal_score, title="FVG Signal Score", display=display.data_window)
+plot(signal_direction == "bullish" ? 1 : signal_direction == "bearish" ? -1 : 0, title="FVG Direction", display=display.data_window)
+plot(bullish_rejection_signal or bearish_rejection_signal ? 100 : 0, title="FVG Rejection Signal", display=display.data_window)
+
+// Alert System
+if bullish_rejection_signal
+    alert("FVG Bullish Rejection Signal - Score: " + str.tostring(rejection_signal_score), alert.freq_once_per_bar)
+
+if bearish_rejection_signal
+    alert("FVG Bearish Rejection Signal - Score: " + str.tostring(rejection_signal_score), alert.freq_once_per_bar)
+
+if bullish_acceptance_state and not bullish_acceptance_state[1]
+    alert("FVG Bullish Acceptance State - Score: " + str.tostring(acceptance_state_score), alert.freq_once_per_bar)
+
+if bearish_acceptance_state and not bearish_acceptance_state[1]
+    alert("FVG Bearish Acceptance State - Score: " + str.tostring(acceptance_state_score), alert.freq_once_per_bar)
