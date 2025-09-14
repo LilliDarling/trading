@@ -1,0 +1,96 @@
+// Ichimoku Cloud Signals
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 
+// Created: 2025-09-13
+
+//@version=6
+indicator("Ichimoku Cloud Signals", shorttitle="Ichimoku", overlay=true)
+
+enable_alerts = input.bool(true, "Enable Alerts")
+
+tenkan_period = input.int(9, "Tenkan-sen Period")
+kijun_period = input.int(26, "Kijun-sen Period")
+senkou_b_period = input.int(52, "Senkou Span B Period")
+displacement = input.int(26, "Displacement")
+
+tenkan_sen = (ta.highest(high, tenkan_period) + ta.lowest(low, tenkan_period)) / 2
+kijun_sen = (ta.highest(high, kijun_period) + ta.lowest(low, kijun_period)) / 2
+senkou_span_a = (tenkan_sen + kijun_sen) / 2
+senkou_span_b = (ta.highest(high, senkou_b_period) + ta.lowest(low, senkou_b_period)) / 2
+chikou_span = close
+
+plot(tenkan_sen, color=color.blue, title="Tenkan-sen")
+plot(kijun_sen, color=color.red, title="Kijun-sen")
+plot(chikou_span, offset=-displacement, color=color.green, title="Chikou Span")
+
+senkou_a_plot = plot(senkou_span_a, offset=displacement, color=color.new(color.green, 50), title="Senkou Span A")
+senkou_b_plot = plot(senkou_span_b, offset=displacement, color=color.new(color.red, 50), title="Senkou Span B")
+fill(senkou_a_plot, senkou_b_plot, color=senkou_span_a > senkou_span_b ? color.new(color.green, 80) : color.new(color.red, 80))
+
+bullish_trend_state = close > senkou_span_a and close > senkou_span_b
+bearish_trend_state = close < senkou_span_a and close < senkou_span_b
+inside_kumo = not bullish_trend_state and not bearish_trend_state
+
+bullish_crossover = ta.crossover(tenkan_sen, kijun_sen)
+bearish_crossover = ta.crossunder(tenkan_sen, kijun_sen)
+
+var bool was_below_kumo = false
+var bool was_above_kumo = false
+var bool bullish_trend_shift_occurred = false
+var bool bearish_trend_shift_occurred = false
+
+if close < senkou_span_a and close < senkou_span_b
+    was_below_kumo := true
+    was_above_kumo := false
+else if close > senkou_span_a and close > senkou_span_b
+    was_above_kumo := true
+    was_below_kumo := false
+
+bullish_trend_shift = was_below_kumo[1] and (close > senkou_span_a and close > senkou_span_b)
+bearish_trend_shift = was_above_kumo[1] and (close < senkou_span_a and close < senkou_span_b)
+
+if bullish_trend_shift
+    bullish_trend_shift_occurred := true
+    bearish_trend_shift_occurred := false
+if bearish_trend_shift
+    bearish_trend_shift_occurred := true
+    bullish_trend_shift_occurred := false
+
+kumo_top_for_retest = math.max(senkou_span_a, senkou_span_b)
+kumo_bottom_for_retest = math.min(senkou_span_a, senkou_span_b)
+
+bullish_retest = bullish_trend_shift_occurred and low <= kumo_top_for_retest
+bearish_retest = bearish_trend_shift_occurred and high >= kumo_bottom_for_retest
+
+if bullish_retest
+    bullish_trend_shift_occurred := false
+if bearish_retest
+    bearish_trend_shift_occurred := false
+
+chikou_bullish_confirmation = chikou_span > senkou_span_a[displacement] and chikou_span > senkou_span_b[displacement]
+chikou_bearish_confirmation = chikou_span < senkou_span_a[displacement] and chikou_span < senkou_span_b[displacement]
+
+plotshape(bullish_crossover, style=shape.triangleup, location=location.belowbar, color=color.blue, size=size.small, title="Bullish Crossover")
+plotshape(bearish_crossover, style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small, title="Bearish Crossover")
+
+plotshape(bullish_trend_shift, style=shape.circle, location=location.belowbar, color=color.green, size=size.normal, title="Bullish Trend Shift")
+plotshape(bearish_trend_shift, style=shape.circle, location=location.abovebar, color=color.orange, size=size.normal, title="Bearish Trend Shift")
+
+plotshape(bullish_retest, style=shape.diamond, location=location.belowbar, color=color.lime, size=size.normal, title="Bullish Retest Entry")
+plotshape(bearish_retest, style=shape.diamond, location=location.abovebar, color=color.maroon, size=size.normal, title="Bearish Retest Entry")
+
+if enable_alerts
+    if bullish_crossover
+        alert("ICHIMOKU: Bullish Crossover - Tenkan crossed above Kijun short-term momentum shift", alert.freq_once_per_bar)
+    if bearish_crossover
+        alert("ICHIMOKU: Bearish Crossover - Tenkan crossed below Kijun short-term momentum shift", alert.freq_once_per_bar)
+        
+    if bullish_trend_shift
+        alert("ICHIMOKU: Bullish Trend Shift - Price closed above both spans after being below Kumo", alert.freq_once_per_bar)
+    if bearish_trend_shift
+        alert("ICHIMOKU: Bearish Trend Shift - Price closed below both spans after being above Kumo", alert.freq_once_per_bar)
+        
+    if bullish_retest
+        alert("ICHIMOKU: BULLISH RETEST ENTRY - Price retested Kumo as support high probability long", alert.freq_once_per_bar)
+    if bearish_retest
+        alert("ICHIMOKU: BEARISH RETEST ENTRY - Price retested Kumo as resistance high probability short", alert.freq_once_per_bar)

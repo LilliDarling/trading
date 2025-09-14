@@ -1,0 +1,97 @@
+// MACD Trading Signals
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 
+// Created: 2025-09-13
+
+//@version=6
+indicator("MACD Trading Signals", shorttitle="MACD", overlay=false)
+
+fast_length = input.int(12, "Fast Length")
+slow_length = input.int(26, "Slow Length")
+signal_length = input.int(9, "Signal Length")
+htf_trend = input.string("bullish", "HTF Trend", options=["bullish", "bearish", "ranging"])
+enable_alerts = input.bool(true, "Enable Alerts")
+
+fast_ema = ta.ema(close, fast_length)
+slow_ema = ta.ema(close, slow_length)
+macd_line = fast_ema - slow_ema
+signal_line = ta.ema(macd_line, signal_length)
+histogram_value = macd_line - signal_line
+zero_line = 0
+
+histogram_sign = math.sign(histogram_value)
+histogram_sign_change = ta.change(histogram_sign)
+
+bullish_crossover = ta.crossover(macd_line, signal_line) and htf_trend == "bullish"
+bearish_crossover = ta.crossunder(macd_line, signal_line) and htf_trend == "bearish"
+
+bullish_trend_state = macd_line > zero_line
+bullish_trend_shift = ta.crossover(macd_line, zero_line)
+bearish_trend_state = macd_line < zero_line
+bearish_trend_shift = ta.crossunder(macd_line, zero_line)
+
+bullish_momentum_expanding = histogram_value > 0 and histogram_value[0] > histogram_value[1]
+bullish_momentum_weakening = histogram_value > 0 and histogram_value[0] < histogram_value[1]
+bearish_momentum_expanding = histogram_value < 0 and math.abs(histogram_value[0]) > math.abs(histogram_value[1])
+bearish_momentum_weakening = histogram_value < 0 and math.abs(histogram_value[0]) < math.abs(histogram_value[1])
+
+pivot_length = 5
+price_high_pivot = ta.pivothigh(high, pivot_length, pivot_length)
+price_low_pivot = ta.pivotlow(low, pivot_length, pivot_length)
+macd_high_pivot = ta.pivothigh(macd_line, pivot_length, pivot_length)
+macd_low_pivot = ta.pivotlow(macd_line, pivot_length, pivot_length)
+
+var float prev_price_high = na
+var float prev_price_low = na
+var float prev_macd_high = na
+var float prev_macd_low = na
+
+if not na(price_high_pivot)
+    prev_price_high := price_high_pivot
+if not na(price_low_pivot)  
+    prev_price_low := price_low_pivot
+if not na(macd_high_pivot)
+    prev_macd_high := macd_high_pivot
+if not na(macd_low_pivot)
+    prev_macd_low := macd_low_pivot
+
+bullish_divergence = not na(price_low_pivot) and not na(prev_price_low) and not na(macd_low_pivot) and not na(prev_macd_low) and price_low_pivot < prev_price_low and macd_low_pivot > prev_macd_low
+bearish_divergence = not na(price_high_pivot) and not na(prev_price_high) and not na(macd_high_pivot) and not na(prev_macd_high) and price_high_pivot > prev_price_high and macd_high_pivot < prev_macd_high
+
+neutral_condition1 = htf_trend == "ranging"
+neutral_condition2 = math.abs(macd_line - signal_line) < 0.001 and math.abs(macd_line) < 0.01
+neutral_condition3 = math.abs(histogram_value) < 0.001 and histogram_sign_change != 0
+neutral_signal = neutral_condition1 or neutral_condition2 or neutral_condition3
+
+plot(macd_line, "MACD Line", color=color.blue)
+plot(signal_line, "Signal Line", color=color.red)  
+plot(histogram_value, "Histogram", color=histogram_value >= 0 ? color.green : color.red, style=plot.style_columns)
+hline(zero_line, "Zero Line", color=color.gray, linestyle=hline.style_dashed)
+
+plotshape(bullish_crossover, "Bullish Crossover", shape.triangleup, location.bottom, color.lime, size=size.small)
+plotshape(bearish_crossover, "Bearish Crossover", shape.triangledown, location.top, color.red, size=size.small)
+plotshape(bullish_trend_shift, "Bullish Trend Shift", shape.circle, location.bottom, color.blue, size=size.tiny)
+plotshape(bearish_trend_shift, "Bearish Trend Shift", shape.circle, location.top, color.orange, size=size.tiny)
+plotshape(bullish_divergence, "Bullish Divergence", shape.diamond, location.bottom, color.yellow, size=size.normal)
+plotshape(bearish_divergence, "Bearish Divergence", shape.diamond, location.top, color.purple, size=size.normal)
+
+if enable_alerts
+    if bullish_crossover
+        alert("MACD: Bullish Crossover - MACD crossed above signal with HTF bullish trend", alert.freq_once_per_bar)
+    if bearish_crossover
+        alert("MACD: Bearish Crossover - MACD crossed below signal with HTF bearish trend", alert.freq_once_per_bar)
+        
+    if bullish_trend_shift
+        alert("MACD: Bullish Trend Shift - MACD crossed above zero line macro signal", alert.freq_once_per_bar)
+    if bearish_trend_shift
+        alert("MACD: Bearish Trend Shift - MACD crossed below zero line macro signal", alert.freq_once_per_bar)
+        
+    if bullish_divergence
+        alert("MACD: BULLISH DIVERGENCE DETECTED - High probability reversal signal", alert.freq_once_per_bar)
+    if bearish_divergence
+        alert("MACD: BEARISH DIVERGENCE DETECTED - High probability reversal signal", alert.freq_once_per_bar)
+        
+    if bullish_momentum_expanding
+        alert("MACD: Bullish Momentum Expanding - Histogram confirms bullish strength", alert.freq_once_per_bar)
+    if bearish_momentum_expanding
+        alert("MACD: Bearish Momentum Expanding - Histogram confirms bearish strength", alert.freq_once_per_bar)

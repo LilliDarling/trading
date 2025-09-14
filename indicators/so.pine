@@ -1,0 +1,154 @@
+// Stochastic Oscillator System
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 
+// Created: 2025-09-13
+
+//@version=6
+indicator("Stochastic Oscillator System", shorttitle="SO System", overlay=false)
+
+k_length = input.int(14, title="K Length", minval=1)
+k_smoothing = input.int(1, title="K Smoothing", minval=1)
+d_smoothing = input.int(3, title="D Smoothing", minval=1)
+level_80 = input.float(80.0, title="Overbought Level")
+level_50 = 50.0
+level_20 = input.float(20.0, title="Oversold Level")
+enable_alerts = input.bool(true, title="Enable Alerts")
+
+k_value = ta.sma(ta.stoch(close, high, low, k_length), k_smoothing)
+d_value = ta.sma(k_value, d_smoothing)
+
+bullish_crossover = ta.crossover(k_value, d_value)
+bearish_crossover = ta.crossunder(k_value, d_value)
+k_cross_above_20 = ta.crossover(k_value, level_20)
+k_cross_below_80 = ta.crossunder(k_value, level_80)
+
+plot(k_value, title="K Value", color=color.blue, linewidth=2)
+plot(d_value, title="D Value", color=color.red, linewidth=2)
+
+hline(level_80, "Overbought", color=color.red, linestyle=hline.style_dashed)
+hline(level_50, "Midline", color=color.gray, linestyle=hline.style_dotted)
+hline(level_20, "Oversold", color=color.green, linestyle=hline.style_dashed)
+
+bullish_momentum_signal = bullish_crossover
+bearish_momentum_signal = bearish_crossover
+
+var bool oversold_crossover_prerequisite = false
+var bool overbought_crossover_prerequisite = false
+
+if bullish_crossover and k_value < level_20 and d_value < level_20
+    oversold_crossover_prerequisite := true
+ 
+if bearish_crossover and k_value > level_80 and d_value > level_80
+    overbought_crossover_prerequisite := true
+
+bullish_oversold_trigger = oversold_crossover_prerequisite and k_cross_above_20
+bearish_overbought_trigger = overbought_crossover_prerequisite and k_cross_below_80
+
+if bullish_oversold_trigger
+    oversold_crossover_prerequisite := false
+if bearish_overbought_trigger
+    overbought_crossover_prerequisite := false
+
+pivot_length = 5
+ph = ta.pivothigh(high, pivot_length, pivot_length)
+pl = ta.pivotlow(low, pivot_length, pivot_length)
+
+var float previous_price_low = na
+var float previous_k_low = na
+var float previous_price_high = na
+var float previous_k_high = na
+
+bullish_divergence_signal = false  
+bearish_divergence_signal = false
+
+if not na(pl)
+    current_price_low = low
+    current_k_low = k_value
+    
+    if not na(previous_price_low)
+        if current_price_low < previous_price_low and current_k_low > previous_k_low
+            bullish_divergence_signal := true
+    
+    previous_price_low := current_price_low
+    previous_k_low := current_k_low
+
+if not na(ph)
+    current_price_high = high
+    current_k_high = k_value
+    
+    if not na(previous_price_high)
+        if current_price_high > previous_price_high and current_k_high < previous_k_high
+            bearish_divergence_signal := true
+    
+    previous_price_high := current_price_high
+    previous_k_high := current_k_high
+
+var bool bullish_divergence_detected = false
+var bool bullish_oscillator_confirmed = false
+var bool bearish_divergence_detected = false  
+var bool bearish_oscillator_confirmed = false
+var float bullish_swing_high_reference = na
+var float bearish_swing_low_reference = na
+
+if bullish_divergence_signal
+    bullish_divergence_detected := true
+    bullish_swing_high_reference := high
+
+if bearish_divergence_signal
+    bearish_divergence_detected := true  
+    bearish_swing_low_reference := low
+
+if bullish_divergence_detected and k_cross_above_20
+    bullish_oscillator_confirmed := true
+    bullish_divergence_detected := false
+
+if bearish_divergence_detected and k_cross_below_80
+    bearish_oscillator_confirmed := true
+    bearish_divergence_detected := false
+
+bullish_confirmed_reversal = bullish_oscillator_confirmed and high > bullish_swing_high_reference
+bearish_confirmed_reversal = bearish_oscillator_confirmed and low < bearish_swing_low_reference
+
+if bullish_confirmed_reversal
+    bullish_oscillator_confirmed := false
+    bullish_swing_high_reference := na
+
+if bearish_confirmed_reversal
+    bearish_oscillator_confirmed := false
+    bearish_swing_low_reference := na
+
+k_d_intertwined = math.abs(k_value - d_value) < 2
+k_d_ranging = k_value > level_20 and k_value < level_80 and math.abs(k_value - d_value) < 5
+neutral_signal = (k_d_intertwined or k_d_ranging) and not bullish_divergence_signal and not bearish_divergence_signal
+
+plotshape(bullish_momentum_signal, title="Bullish Cross", location=location.bottom, color=color.green, style=shape.triangleup, size=size.small)
+plotshape(bearish_momentum_signal, title="Bearish Cross", location=location.top, color=color.red, style=shape.triangledown, size=size.small)
+plotshape(bullish_oversold_trigger, title="Bullish Oversold", location=location.bottom, color=color.lime, style=shape.circle, size=size.normal)
+plotshape(bearish_overbought_trigger, title="Bearish Overbought", location=location.top, color=color.maroon, style=shape.circle, size=size.normal)
+plotshape(bullish_divergence_signal, title="Bullish Div", location=location.bottom, color=color.aqua, style=shape.diamond, size=size.small)
+plotshape(bearish_divergence_signal, title="Bearish Div", location=location.top, color=color.orange, style=shape.diamond, size=size.small)
+plotshape(bullish_confirmed_reversal, title="Bullish Confirmed", location=location.bottom, color=color.lime, style=shape.diamond, size=size.large)
+plotshape(bearish_confirmed_reversal, title="Bearish Confirmed", location=location.top, color=color.red, style=shape.diamond, size=size.large)
+
+bgcolor(neutral_signal ? color.new(color.yellow, 90) : na, title="Neutral Zone")
+
+if enable_alerts
+    if bullish_momentum_signal
+        alert("STOCH: Bullish Crossover - K crossed above D momentum signal", alert.freq_once_per_bar)
+    if bearish_momentum_signal
+        alert("STOCH: Bearish Crossover - K crossed below D momentum signal", alert.freq_once_per_bar)
+        
+    if bullish_oversold_trigger
+        alert("STOCH: Bullish Oversold Reversal - K confirmed above 20 after oversold crossover", alert.freq_once_per_bar)
+    if bearish_overbought_trigger
+        alert("STOCH: Bearish Overbought Reversal - K confirmed below 80 after overbought crossover", alert.freq_once_per_bar)
+        
+    if bullish_divergence_signal
+        alert("STOCH: BULLISH DIVERGENCE DETECTED - High probability reversal signal", alert.freq_once_per_bar)
+    if bearish_divergence_signal
+        alert("STOCH: BEARISH DIVERGENCE DETECTED - High probability reversal signal", alert.freq_once_per_bar)
+        
+    if bullish_confirmed_reversal
+        alert("STOCH: BULLISH CONFIRMED SETUP - Full 3-step divergence confirmation complete", alert.freq_once_per_bar)
+    if bearish_confirmed_reversal
+        alert("STOCH: BEARISH CONFIRMED SETUP - Full 3-step divergence confirmation complete", alert.freq_once_per_bar)
